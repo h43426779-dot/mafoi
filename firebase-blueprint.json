@@ -1,0 +1,105 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account metadata isolated to the owner.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "email": { "type": "string", "description": "User email address (optional PII)." },
+        "photoUrl": { "type": "string", "description": "Optional profile avatar URL." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Server-managed administrator role record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Admin user UID." },
+        "email": { "type": "string", "description": "Admin email." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation server timestamp." }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "Form": {
+      "title": "Form",
+      "description": "A customizable survey or questionnaire managed by its owner or an administrator.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "UID of the creator/owner." },
+        "ownerName": { "type": "string", "description": "Display name of the creator." },
+        "title": { "type": "string", "description": "Form title." },
+        "description": { "type": "string", "description": "Form description or instructions." },
+        "category": { "type": "string", "enum": ["Survey", "Feedback", "Registration", "Quiz", "General"] },
+        "published": { "type": "boolean", "description": "Whether respondents can browse and view this form." },
+        "acceptingResponses": { "type": "boolean", "description": "Whether new submissions are currently allowed." },
+        "accentHex": { "type": "string", "description": "Theme accent color hex string." },
+        "questionCount": { "type": "integer", "description": "Total number of questions in this form." },
+        "responseCount": { "type": "integer", "description": "Total number of submitted responses." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["ownerId", "ownerName", "title", "description", "category", "published", "acceptingResponses", "accentHex", "questionCount", "responseCount", "createdAt", "updatedAt"]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "An ordered question belonging to a form, manageable by the owner or an administrator.",
+      "type": "object",
+      "properties": {
+        "formId": { "type": "string", "description": "Parent form document ID." },
+        "ownerId": { "type": "string", "description": "Denormalized parent form owner UID." },
+        "published": { "type": "boolean", "description": "Denormalized parent form published flag." },
+        "title": { "type": "string", "description": "Question prompt text." },
+        "description": { "type": "string", "description": "Optional helper text." },
+        "type": { "type": "string", "enum": ["SHORT_TEXT", "PARAGRAPH", "MULTIPLE_CHOICE", "CHECKBOXES", "DROPDOWN", "RATING", "DATE"] },
+        "required": { "type": "boolean", "description": "Whether an answer is required before submission." },
+        "options": { "type": "array", "description": "Bounded list of choice labels (up to 30)." },
+        "orderIndex": { "type": "integer", "description": "Zero-based display position." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["formId", "ownerId", "published", "title", "description", "type", "required", "options", "orderIndex", "createdAt", "updatedAt"]
+    },
+    "FormResponse": {
+      "title": "FormResponse",
+      "description": "A submitted set of answers for a form, visible only to the respondent, form owner, or admin.",
+      "type": "object",
+      "properties": {
+        "formId": { "type": "string", "description": "Parent form document ID." },
+        "formOwnerId": { "type": "string", "description": "Denormalized parent form owner UID." },
+        "respondentId": { "type": "string", "description": "UID of the user who submitted this response." },
+        "respondentName": { "type": "string", "description": "Display name of the respondent." },
+        "respondentEmail": { "type": "string", "description": "Email address of the respondent." },
+        "answers": { "type": "object", "description": "Map of questionId to string answer value." },
+        "submittedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["formId", "formOwnerId", "respondentId", "respondentName", "respondentEmail", "answers", "submittedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents scoped strictly to ownerId."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted administrator lookup collection."
+    },
+    "/forms/{formId}": {
+      "schema": { "$ref": "#/entities/Form" },
+      "description": "Top-level collection of forms owned by creators and browsable when published."
+    },
+    "/forms/{formId}/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/Question" },
+      "description": "Ordered question items under a form."
+    },
+    "/forms/{formId}/responses/{responseId}": {
+      "schema": { "$ref": "#/entities/FormResponse" },
+      "description": "Submitted form responses restricted to respondent, form owner, or admin."
+    }
+  }
+}

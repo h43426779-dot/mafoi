@@ -1,0 +1,6 @@
+{
+  "name": "FormForge",
+  "description": "Build custom forms, add or remove questions as an admin, collect responses, and export results to Excel and PDF.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

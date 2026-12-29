@@ -1,0 +1,273 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Security Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          'email' in request.auth.token &&
+          'email_verified' in request.auth.token &&
+          request.auth.token.email == 'h43426779@gmail.com' &&
+          request.auth.token.email_verified == true
+        )
+      );
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() <= 100 &&
+             (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 200)) &&
+             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCategory(category) {
+      return category in ['Survey', 'Feedback', 'Registration', 'Quiz', 'General'];
+    }
+
+    function isValidForm(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() <= 100 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.description is string && data.description.size() <= 600 &&
+             data.category is string && isValidCategory(data.category) &&
+             data.published is bool &&
+             data.acceptingResponses is bool &&
+             data.accentHex is string && data.accentHex.size() >= 4 && data.accentHex.size() <= 12 &&
+             data.accentHex.matches('^#[0-9a-fA-F]{6}$') &&
+             data.questionCount is int && data.questionCount >= 0 && data.questionCount <= 100 &&
+             data.responseCount is int && data.responseCount >= 0 && data.responseCount <= 1000000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidQuestionType(t) {
+      return t in ['SHORT_TEXT', 'PARAGRAPH', 'MULTIPLE_CHOICE', 'CHECKBOXES', 'DROPDOWN', 'RATING', 'DATE'];
+    }
+
+    function isValidQuestion(data) {
+      return data.formId is string && data.formId.size() >= 1 && data.formId.size() <= 128 &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.published is bool &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 240 &&
+             data.description is string && data.description.size() <= 400 &&
+             data.type is string && isValidQuestionType(data.type) &&
+             data.required is bool &&
+             data.options is list && data.options.size() <= 30 &&
+             (data.options.size() == 0 || data.options[0] is string) &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 1000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidResponse(data) {
+      return data.formId is string && data.formId.size() >= 1 && data.formId.size() <= 128 &&
+             data.formOwnerId is string && data.formOwnerId.size() >= 1 && data.formOwnerId.size() <= 128 &&
+             data.respondentId is string && data.respondentId.size() >= 1 && data.respondentId.size() <= 128 &&
+             data.respondentName is string && data.respondentName.size() <= 120 &&
+             data.respondentEmail is string && data.respondentEmail.size() <= 200 &&
+             data.answers is map && data.answers.size() <= 100 &&
+             data.submittedAt is timestamp && data.submittedAt <= request.time;
+    }
+
+    // --- Collection: /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- Collection: /admins/{userId} (Read-only from clients) ---
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // --- Collection: /forms/{formId} ---
+    match /forms/{formId} {
+      allow get: if isSignedIn() && isValidId(formId) && (
+        existing().ownerId == request.auth.uid ||
+        existing().published == true ||
+        isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.ownerId == request.auth.uid ||
+        resource.data.published == true ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(formId) &&
+                       isValidForm(incoming()) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().responseCount == 0 &&
+                       incoming().keys().hasAll(['ownerId', 'ownerName', 'title', 'description', 'category', 'published', 'acceptingResponses', 'accentHex', 'questionCount', 'responseCount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'ownerName', 'title', 'description', 'category', 'published', 'acceptingResponses', 'accentHex', 'questionCount', 'responseCount', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidId(formId) &&
+                       isValidForm(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Tier 1: Owner or Admin editing form definition / settings
+                         (
+                           (existing().ownerId == request.auth.uid || isAdmin()) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'title', 'description', 'category', 'published', 'acceptingResponses', 'accentHex', 'questionCount', 'responseCount', 'updatedAt'])
+                         ) ||
+                         // Tier 2: Respondent atomically incrementing responseCount by +1 on submission
+                         (
+                           existing().published == true &&
+                           existing().acceptingResponses == true &&
+                           incoming().responseCount == existing().responseCount + 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['responseCount', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(formId) && (
+        existing().ownerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      // --- Subcollection: /forms/{formId}/questions/{questionId} ---
+      match /questions/{questionId} {
+        allow get: if isSignedIn() && isValidId(formId) && isValidId(questionId) && (
+          existing().ownerId == request.auth.uid ||
+          existing().published == true ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          resource.data.ownerId == request.auth.uid ||
+          resource.data.published == true ||
+          isAdmin()
+        );
+
+        allow create: if isSignedIn() &&
+                         isValidId(formId) &&
+                         isValidId(questionId) &&
+                         isValidQuestion(incoming()) &&
+                         incoming().formId == formId &&
+                         incoming().keys().hasAll(['formId', 'ownerId', 'published', 'title', 'description', 'type', 'required', 'options', 'orderIndex', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['formId', 'ownerId', 'published', 'title', 'description', 'type', 'required', 'options', 'orderIndex', 'createdAt', 'updatedAt']) &&
+                         existsAfter(/databases/$(database)/documents/forms/$(formId)) && (
+                           (
+                             getAfter(/databases/$(database)/documents/forms/$(formId)).data.ownerId == request.auth.uid &&
+                             incoming().ownerId == request.auth.uid
+                           ) ||
+                           (
+                             isAdmin() &&
+                             incoming().ownerId == getAfter(/databases/$(database)/documents/forms/$(formId)).data.ownerId
+                           )
+                         );
+
+        allow update: if isSignedIn() &&
+                         isValidId(formId) &&
+                         isValidId(questionId) &&
+                         isValidQuestion(incoming()) &&
+                         (existing().ownerId == request.auth.uid || isAdmin()) &&
+                         incoming().formId == existing().formId &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'type', 'required', 'options', 'orderIndex', 'published', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(formId) && isValidId(questionId) && (
+          existing().ownerId == request.auth.uid ||
+          isAdmin()
+        );
+      }
+
+      // --- Subcollection: /forms/{formId}/responses/{responseId} ---
+      match /responses/{responseId} {
+        allow get: if isSignedIn() && isValidId(formId) && isValidId(responseId) && (
+          existing().respondentId == request.auth.uid ||
+          existing().formOwnerId == request.auth.uid ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          resource.data.formOwnerId == request.auth.uid ||
+          resource.data.respondentId == request.auth.uid ||
+          isAdmin()
+        );
+
+        allow create: if isSignedIn() &&
+                         isValidId(formId) &&
+                         isValidId(responseId) &&
+                         isValidResponse(incoming()) &&
+                         incoming().formId == formId &&
+                         incoming().respondentId == request.auth.uid &&
+                         incoming().keys().hasAll(['formId', 'formOwnerId', 'respondentId', 'respondentName', 'respondentEmail', 'answers', 'submittedAt']) &&
+                         incoming().keys().hasOnly(['formId', 'formOwnerId', 'respondentId', 'respondentName', 'respondentEmail', 'answers', 'submittedAt']) &&
+                         exists(/databases/$(database)/documents/forms/$(formId)) &&
+                         get(/databases/$(database)/documents/forms/$(formId)).data.acceptingResponses == true &&
+                         (
+                           get(/databases/$(database)/documents/forms/$(formId)).data.published == true ||
+                           get(/databases/$(database)/documents/forms/$(formId)).data.ownerId == request.auth.uid ||
+                           isAdmin()
+                         ) &&
+                         incoming().formOwnerId == get(/databases/$(database)/documents/forms/$(formId)).data.ownerId;
+
+        allow update: if isSignedIn() &&
+                         isValidId(formId) &&
+                         isValidId(responseId) &&
+                         isValidResponse(incoming()) &&
+                         isAdmin() &&
+                         incoming().formId == existing().formId &&
+                         incoming().formOwnerId == existing().formOwnerId &&
+                         incoming().respondentId == existing().respondentId &&
+                         incoming().submittedAt == existing().submittedAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['answers']);
+
+        allow delete: if isSignedIn() && isValidId(formId) && isValidId(responseId) && (
+          existing().formOwnerId == request.auth.uid ||
+          existing().respondentId == request.auth.uid ||
+          isAdmin()
+        );
+      }
+    }
+  }
+}
