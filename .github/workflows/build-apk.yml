@@ -22,13 +22,12 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Accept Android SDK licenses
+      - name: Install Android SDK 37 & accept licenses
         run: |
-          if command -v sdkmanager >/dev/null 2>&1; then
-            yes | sdkmanager --licenses >/dev/null || true
-          elif [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          fi
+          SDKMGR="$(command -v sdkmanager || echo "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager")"
+          yes | "$SDKMGR" --licenses >/dev/null || true
+          "$SDKMGR" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" || \
+          "$SDKMGR" "platform-tools" "platforms;android-37" "build-tools;37.0.0" || true
 
       - name: Ensure debug keystore exists
         run: |
@@ -50,8 +49,8 @@ jobs:
 
       - name: Build Debug APK
         env:
-          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          GRADLE_OPTS: -Xmx3g -Dorg.gradle.jvmargs=-Xmx3g
+        run: ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace
 
       - name: Upload FormForge APK
         uses: actions/upload-artifact@v6
